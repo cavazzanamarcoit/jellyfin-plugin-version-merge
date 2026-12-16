@@ -1,0 +1,57 @@
+name: Release
+
+# Da avviare a mano: Actions > Release > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versione, per esempio 1.0.0
+        required: true
+      changelog:
+        description: Novità mostrate in Jellyfin
+        required: true
+
+concurrency: release
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      CHANGELOG: ${{ inputs.changelog }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+            10.0.x
+      - name: Compila e aggiorna il manifest
+        shell: pwsh
+        run: >
+          ./scripts/build-release.ps1
+          -Version $env:VERSION
+          -DownloadBaseUrl "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION"
+          -Changelog $env:CHANGELOG
+          -Owner $env:GITHUB_REPOSITORY_OWNER
+      # Prima gli zip, poi il manifest: Jellyfin non deve mai vedere un link che non esiste.
+      - name: Pubblica la release
+        run: gh release create "v$VERSION" dist/*.zip --target "$GITHUB_SHA" --title "v$VERSION" --notes "$CHANGELOG"
+      - name: Pubblica il manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "Manifest v$VERSION"
+          git push

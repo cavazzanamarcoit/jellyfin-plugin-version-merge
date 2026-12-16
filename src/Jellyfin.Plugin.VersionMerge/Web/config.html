@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Version Merge</title>
+</head>
+<body>
+<div id="VersionMergePage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h1>Version Merge</h1>
+            <p>Unisce le versioni dello stesso film o episodio. I file non vengono mai modificati.</p>
+
+            <form id="vmForm">
+                <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="vmMergeEpisodes"><span>Unisci gli episodi</span></label>
+                <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="vmMergeMovies"><span>Unisci i film</span></label>
+                <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="vmRunAfterLibraryScan"><span>Esegui dopo ogni scansione della libreria</span></label>
+                <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="vmMergeAcrossLibraries"><span>Unisci anche fra librerie diverse</span></label>
+                <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="vmPreferLowestResolution"><span>Usa come principale la risoluzione più bassa</span></label>
+                <div class="inputContainer">
+                    <input is="emby-input" type="number" min="0" max="100" id="vmMaxRuntimeDifferencePercent" label="Differenza massima di durata (%)">
+                    <div class="fieldDescription">Oltre questa differenza le versioni non vengono unite. 0 disattiva il controllo.</div>
+                </div>
+                <h3>Librerie da ignorare</h3>
+                <div id="vmLibraries"></div>
+                <button is="emby-button" type="submit" class="raised button-submit block"><span>Salva</span></button>
+            </form>
+
+            <h2>Versioni trovate</h2>
+            <p>L'anteprima non cambia nulla e usa le impostazioni salvate.</p>
+            <button is="emby-button" type="button" class="raised" id="vmPreview"><span>Aggiorna anteprima</span></button>
+            <button is="emby-button" type="button" class="raised button-submit" id="vmRun"><span>Unisci ora</span></button>
+            <p id="vmStatus" role="status"></p>
+            <div id="vmGroups"></div>
+
+            <h2>Video esclusi</h2>
+            <div id="vmExclusions"></div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '6f0c2b0e-6d0b-4a53-9b5e-2f6f3c1d7a48';
+            var page = document.querySelector('#VersionMergePage');
+            var flags = ['MergeEpisodes', 'MergeMovies', 'RunAfterLibraryScan', 'MergeAcrossLibraries', 'PreferLowestResolution'];
+            var labels = { pending: 'Da unire', merged: 'Unite', skipped: 'Saltate', native: 'Unite da Jellyfin' };
+            var maxShown = 200;
+
+            function $(id) { return page.querySelector('#' + id); }
+
+            // Solo textContent: i nomi dei file non vengono mai interpretati come HTML.
+            function el(tag, text, className) {
+                var node = document.createElement(tag);
+                if (text) { node.textContent = text; }
+                if (className) { node.className = className; }
+                return node;
+            }
+
+            function button(text, onClick) {
+                var node = el('button', text, 'raised emby-button');
+                node.type = 'button';
+                node.addEventListener('click', onClick);
+                return node;
+            }
+
+            function call(type, path, json) {
+                var request = { type: type, url: ApiClient.getUrl('VersionMerge/' + path) };
+                if (json) { request.dataType = 'json'; }
+                return ApiClient.ajax(request);
+            }
+
+            function status(text) { $('vmStatus').textContent = text; }
+
+            function fail() { status('Operazione non riuscita. Controlla i log di Jellyfin.'); }
+
+            function groupNode(group) {
+                var box = el('div', null, 'paperList');
+                box.style.cssText = 'padding:.8em 1em;margin:.6em 0';
+                box.appendChild(el('h3', group.Title + ' · ' + labels[group.Status]));
+                if (group.Reason) { box.appendChild(el('div', group.Reason, 'fieldDescription')); }
+                group.Versions.forEach(function (version) {
+                    var parts = [version.Path];
+                    if (version.Width) { parts.push(version.Width + ' px'); }
+                    if (version.IsPrimary) { parts.push('principale'); }
+                    var line = el('div', parts.join(' · '));
+                    line.style.overflowWrap = 'anywhere';
+                    box.appendChild(line);
+                });
+                if (group.Status === 'merged') {
+                    box.appendChild(button('Separa e non unire più', function () {
+                        status('Separazione in corso…');
+                        call('POST', 'Split/' + group.Versions[0].Id + '?exclude=true').then(refresh, fail);
+                    }));
+                }
+                return box;
+            }
+
+            function refresh() {
+                status('Lettura della libreria…');
+                loadExclusions();
+                return call('GET', 'Preview', true).then(function (groups) {
+                    var count = { pending: 0, merged: 0, skipped: 0, native: 0 };
+                    groups.forEach(function (g) { count[g.Status]++; });
+                    var order = ['pending', 'skipped', 'merged', 'native'];
+                    groups.sort(function (a, b) { return order.indexOf(a.Status) - order.indexOf(b.Status); });
+
+                    var container = $('vmGroups');
+                    container.textContent = '';
+                    groups.slice(0, maxShown).forEach(function (g) { container.appendChild(groupNode(g)); });
+                    if (groups.length > maxShown) {
+                        container.appendChild(el('p', 'Mostrati i primi ' + maxShown + ' gruppi su ' + groups.length + '.'));
+                    }
+                    status('Da unire: ' + count.pending + '. Già unite: ' + (count.merged + count.native) + '. Saltate: ' + count.skipped + '.');
+                }, fail);
+            }
+
+            function loadExclusions() {
+                call('GET', 'Exclusions', true).then(function (items) {
+                    var container = $('vmExclusions');
+                    container.textContent = '';
+                    if (!items.length) { container.appendChild(el('p', 'Nessun video escluso.')); }
+                    items.forEach(function (item) {
+                        var row = el('div', item.Path + ' ');
+                        row.appendChild(button('Riammetti', function () {
+                            call('DELETE', 'Exclusions/' + item.Id).then(refresh, fail);
+                        }));
+                        container.appendChild(row);
+                    });
+                });
+            }
+
+            function loadConfig() {
+                Dashboard.showLoadingMsg();
+                Promise.all([ApiClient.getPluginConfiguration(pluginId), ApiClient.getVirtualFolders()]).then(function (results) {
+                    var config = results[0];
+                    flags.forEach(function (name) { $('vm' + name).checked = config[name]; });
+                    $('vmMaxRuntimeDifferencePercent').value = config.MaxRuntimeDifferencePercent;
+
+                    var container = $('vmLibraries');
+                    container.textContent = '';
+                    results[1].forEach(function (folder) {
+                        var label = el('label');
+                        label.style.display = 'block';
+                        var box = el('input');
+                        box.type = 'checkbox';
+                        box.value = folder.ItemId;
+                        box.checked = config.ExcludedLibraryIds.indexOf(folder.ItemId) >= 0;
+                        label.appendChild(box);
+                        label.appendChild(document.createTextNode(' ' + folder.Name));
+                        container.appendChild(label);
+                    });
+                    Dashboard.hideLoadingMsg();
+                });
+            }
+
+            $('vmForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+                Dashboard.showLoadingMsg();
+                // Rilegge la configurazione per non perdere le esclusioni aggiunte nel frattempo.
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    flags.forEach(function (name) { config[name] = $('vm' + name).checked; });
+                    config.MaxRuntimeDifferencePercent = parseInt($('vmMaxRuntimeDifferencePercent').value, 10) || 0;
+                    config.ExcludedLibraryIds = Array.prototype.map.call(
+                        page.querySelectorAll('#vmLibraries input:checked'), function (box) { return box.value; });
+                    return ApiClient.updatePluginConfiguration(pluginId, config);
+                }).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                    refresh();
+                });
+                return false;
+            });
+
+            $('vmPreview').addEventListener('click', refresh);
+            $('vmRun').addEventListener('click', function () {
+                status('Unione in corso…');
+                call('POST', 'Run', true).then(function (r) {
+                    return refresh().then(function () {
+                        status('Unite: ' + r.Merged + '. Già unite: ' + r.AlreadyMerged + '. Saltate: ' + r.Skipped
+                            + '. Riparate: ' + r.Repaired + '. Errori: ' + r.Failed + '.');
+                    });
+                }, fail);
+            });
+
+            page.addEventListener('pageshow', function () {
+                loadConfig();
+                loadExclusions();
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>
