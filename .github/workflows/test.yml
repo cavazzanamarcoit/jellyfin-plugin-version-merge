@@ -48,6 +48,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
           mkdir server
-          curl -fsSL "${{ matrix.url }}" | tar -xz -C server --strip-components 1
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 50000 --speed-time 30 -o server.tar.gz "${{ matrix.url }}"
+          tar -xzf server.tar.gz -C server --strip-components 1
       - name: Prova completa
         run: python3 tests/e2e/e2e.py --server server --version "${{ matrix.version }}" --packages dist

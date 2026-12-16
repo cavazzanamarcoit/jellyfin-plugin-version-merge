@@ -236,17 +236,18 @@ def main():
         check("build giusta per il server", plugin["Version"].rsplit(".", 1)[-1], revision)
 
         def groups():
-            return {g["Title"]: g for g in server.request("GET", "/VersionMerge/Preview")}
+            # La chiave è la sigla finale del titolo, per esempio "S01E01".
+            return {g["Title"].split()[-1]: g for g in server.request("GET", "/VersionMerge/Preview")}
 
         preview = groups()
-        check("anteprima E01", preview["Serie Prova S01E01"]["Status"], "pending")
-        check("anteprima E06, durate diverse", preview["Serie Prova S01E06"]["Status"], "skipped")
+        check("anteprima E01", preview["S01E01"]["Status"], "pending")
+        check("anteprima E06, durate diverse", preview["S01E06"]["Status"], "skipped")
         check("l'anteprima non scrive", server.episodes(), baseline)
 
         server.scan()
         check("episodi dopo la scansione", server.episodes(), merged)
         check("film dopo la scansione", server.movies(), [2])
-        main_version = next(v for v in groups()["Serie Prova S01E01"]["Versions"] if v["IsPrimary"])
+        main_version = next(v for v in groups()["S01E01"]["Versions"] if v["IsPrimary"])
         check("principale a risoluzione più alta", main_version["Width"], 1920)
         again = server.request("POST", "/VersionMerge/Run")
         check("seconda esecuzione senza modifiche",
