@@ -1,12 +1,33 @@
 using System.Globalization;
+using System.Reflection;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Tasks;
 
 namespace Jellyfin.Plugin.VersionMerge.Services;
 
-/// <summary>Unico punto in cui le API di Jellyfin 10.11 e 12 differiscono.</summary>
+/// <summary>Unico punto in cui le API delle versioni di Jellyfin supportate differiscono.</summary>
 internal static class ServerCompat
 {
+    // Alcuni NAS (TerraMaster) distribuiscono come "10.11.0" uno stadio di sviluppo precedente, in cui
+    // GetItemList restituisce List invece di IReadOnlyList. Una chiamata diretta lì non si risolve.
+    private static readonly MethodInfo _getItemList =
+        typeof(ILibraryManager).GetMethod("GetItemList", [typeof(InternalItemsQuery)])
+        ?? throw new MissingMethodException(nameof(ILibraryManager), "GetItemList");
+
+    public static IEnumerable<BaseItem> GetItemList(ILibraryManager library, InternalItemsQuery query)
+        => (IEnumerable<BaseItem>)_getItemList.Invoke(library, BindingFlags.DoNotWrapExceptions, null, [query], null)!;
+
+    /// <summary>Attivazione giornaliera. Il tipo del campo Type era una stringa, poi è diventato un enum.</summary>
+    public static TaskTriggerInfo CreateDailyTrigger(TimeSpan timeOfDay)
+    {
+        const string Daily = "DailyTrigger";
+        var trigger = new TaskTriggerInfo { TimeOfDayTicks = timeOfDay.Ticks };
+        var type = typeof(TaskTriggerInfo).GetProperty("Type")!;
+        type.SetValue(trigger, type.PropertyType == typeof(string) ? Daily : Enum.Parse(type.PropertyType, Daily));
+        return trigger;
+    }
+
 #if JELLYFIN_12
     public static Guid? GetPrimaryId(Video video)
         => video.PrimaryVersionId is { } id && id != Guid.Empty ? id : null;

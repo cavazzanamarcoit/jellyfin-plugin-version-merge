@@ -397,7 +397,7 @@ public sealed class VersionMergeService(ILibraryManager library, ILogger<Version
         };
         ServerCompat.IncludeHiddenVersions(query);
 
-        return library.GetItemList(query)
+        return ServerCompat.GetItemList(library, query)
             .OfType<Video>()
             .Where(v => v is Movie or Episode
                 && v.ExtraType is null

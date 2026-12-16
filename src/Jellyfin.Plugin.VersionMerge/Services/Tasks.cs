@@ -34,9 +34,7 @@ public sealed class MergeScheduledTask(VersionMergeService service) : IScheduled
     }
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() =>
-    [
-        new TaskTriggerInfo { Type = TaskTriggerInfoType.DailyTrigger, TimeOfDayTicks = TimeSpan.FromHours(4).Ticks }
-    ];
+        [ServerCompat.CreateDailyTrigger(TimeSpan.FromHours(4))];
 }
 
 /// <summary>Attività pianificata di separazione, solo manuale.</summary>

@@ -54,6 +54,8 @@ class Server:
     def start(self):
         output = open(self.work / "server.txt", "ab")
         args = [str(self.exe), "--ffmpeg", self.ffmpeg]
+        if not (self.exe.parent / "jellyfin-web").exists():
+            args.append("--nowebclient")
         for name in ("data", "config", "cache", "log"):
             args += [f"--{name}dir", str(self.work / name)]
         self.process = subprocess.Popen(args, stdout=output, stderr=output)
@@ -238,6 +240,9 @@ def main():
         def groups():
             # La chiave è la sigla finale del titolo, per esempio "S01E01".
             return {g["Title"].split()[-1]: g for g in server.request("GET", "/VersionMerge/Preview")}
+
+        task = next(t for t in server.request("GET", "/ScheduledTasks") if t["Key"] == "VersionMergeMergeAll")
+        check("attività notturna programmata", [t["Type"] for t in task["Triggers"]], ["DailyTrigger"])
 
         preview = groups()
         check("anteprima E01", preview["S01E01"]["Status"], "pending")

@@ -20,7 +20,7 @@ jobs:
       - run: dotnet test tests/Jellyfin.Plugin.VersionMerge.Tests
 
   server:
-    name: Jellyfin ${{ matrix.version }}
+    name: Jellyfin ${{ matrix.version }} ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -29,6 +29,13 @@ jobs:
         include:
           - version: 10.11.0
             url: https://repo.jellyfin.org/archive/server/linux/stable/v10.11.0/amd64/jellyfin_10.11.0-amd64.tar.gz
+          # TerraMaster distribuisce come 10.11.0 un codice di sviluppo compreso fra questi due commit.
+          - version: 10.11.0
+            label: sviluppo 2024-11
+            commit: ceb850c77052c465af8422dcf152f1d1d1530457
+          - version: 10.11.0
+            label: sviluppo 2025-01
+            commit: 679ee960d346f24d7df559cbbaf95cf1c9567345
           - version: "12.4"
             url: https://repo.jellyfin.org/files/server/linux/stable/v12.4/amd64/jellyfin_12.4-amd64.tar.gz
     steps:
@@ -43,10 +50,21 @@ jobs:
         run: |
           ./scripts/build-release.ps1 -Version 0.0.1 -DownloadBaseUrl http://127.0.0.1:18200 -ManifestPath "$PWD/test-manifest.json"
           Move-Item test-manifest.json dist/manifest.json
-      - name: Prepara il server
+      - name: Installa ffmpeg
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
+      - name: Compila il server
+        if: matrix.commit
+        run: |
+          git init -q "$RUNNER_TEMP/jellyfin"
+          cd "$RUNNER_TEMP/jellyfin"
+          git fetch -q --depth 1 https://github.com/jellyfin/jellyfin.git "${{ matrix.commit }}"
+          git checkout -q FETCH_HEAD
+          dotnet publish Jellyfin.Server -c Release -o "$GITHUB_WORKSPACE/server" -p:TreatWarningsAsErrors=false -p:NuGetAudit=false -p:RunAnalyzers=false --nologo -v q
+      - name: Scarica il server
+        if: matrix.url
+        run: |
           mkdir server
           curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 50000 --speed-time 30 -o server.tar.gz "${{ matrix.url }}"
           tar -xzf server.tar.gz -C server --strip-components 1
