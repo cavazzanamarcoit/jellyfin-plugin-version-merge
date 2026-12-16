@@ -8,6 +8,22 @@
     "category": "General",
     "versions": [
       {
+        "version": "1.0.1.1200",
+        "changelog": "Corretto l'errore MissingMethodException sul Jellyfin 10.11.0 distribuito da TerraMaster.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/cavazzanamarcoit/jellyfin-plugin-version-merge/releases/download/v1.0.1/version-merge_1.0.1.1200.zip",
+        "checksum": "f811118e4627c51a0b3772133c48725a",
+        "timestamp": "2026-12-16T20:03:30Z"
+      },
+      {
+        "version": "1.0.1.1011",
+        "changelog": "Corretto l'errore MissingMethodException sul Jellyfin 10.11.0 distribuito da TerraMaster.",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/cavazzanamarcoit/jellyfin-plugin-version-merge/releases/download/v1.0.1/version-merge_1.0.1.1011.zip",
+        "checksum": "45b97ca46e232fe9620f1fe6dba608be",
+        "timestamp": "2026-12-16T20:03:34Z"
+      },
+      {
         "version": "1.0.0.1200",
         "changelog": "Prima versione: unione di film ed episodi, anteprima, esclusioni e separazione.",
         "targetAbi": "12.0.0.0",
